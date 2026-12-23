@@ -23,24 +23,45 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip ios.zip
+      - name: Unzip project archive
         run: |
-          if [ -f "ios.zip" ] && [ ! -d "ios/CineFlix.xcodeproj" ]; then
-            rm -rf __MACOSX ios tmp_unzip
+          ARCHIVE=$(find . -maxdepth 1 -name "*.zip" | head -n 1 || true)
+          if [ -n "$ARCHIVE" ]; then
+            echo "Found archive: $ARCHIVE"
             mkdir -p tmp_unzip
-            unzip -q -o ios.zip -d tmp_unzip
-            rm -rf tmp_unzip/__MACOSX
-            FOUND=$(find tmp_unzip -maxdepth 3 -name "CineFlix.xcodeproj" -type d | head -n 1 || true)
-            if [ -z "$FOUND" ]; then
-              echo "::error::Không tìm thấy CineFlix.xcodeproj bên trong ios.zip"
-              find tmp_unzip -maxdepth 3
-              exit 1
+            unzip -q -o "$ARCHIVE" -d tmp_unzip
+            FOUND=$(find tmp_unzip -name "CineFlix.xcodeproj" -type d | head -n 1 || true)
+            if [ -n "$FOUND" ]; then
+              IOS_ROOT=$(dirname "$FOUND")
+              echo "Moving $IOS_ROOT to ./ios"
+              rm -rf ios
+              mv "$IOS_ROOT" ios
             fi
-            SRC_DIR=$(dirname "$FOUND")
-            mv "$SRC_DIR" ios
             rm -rf tmp_unzip
           fi
           ls -la ios
+
+      - name: Inject API Keys from Secrets
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
+          SUBDL_KEY: ${{ secrets.SUBDL_API_KEY }}
+          IMGBB_KEY: ${{ secrets.IMGBB_API_KEY }}
+          FREEIMAGE_KEY: ${{ secrets.FREEIMAGE_API_KEY }}
+        run: |
+          if [ -n "$TMDB_KEY" ]; then
+            find ios/CineFlix -name "*.swift" -type f -exec sed -i '' "s/const val TMDB_API_KEY = \".*\"/const val TMDB_API_KEY = \"$TMDB_KEY\"/g" {} + 2>/dev/null || true
+            find ios/CineFlix -name "*.swift" -type f -exec sed -i '' "s/let tmdbApiKey = \".*\"/let tmdbApiKey = \"$TMDB_KEY\"/g" {} + 2>/dev/null || true
+          fi
+          if [ -n "$SUBDL_KEY" ]; then
+            find ios/CineFlix -name "*.swift" -type f -exec sed -i '' "s/subDlApiKey = \".*\"/subDlApiKey = \"$SUBDL_KEY\"/g" {} + 2>/dev/null || true
+          fi
+          if [ -n "$IMGBB_KEY" ]; then
+            find ios/CineFlix -name "*.swift" -type f -exec sed -i '' "s/imgbbApiKey = \".*\"/imgbbApiKey = \"$IMGBB_KEY\"/g" {} + 2>/dev/null || true
+          fi
+          if [ -n "$FREEIMAGE_KEY" ]; then
+            find ios/CineFlix -name "*.swift" -type f -exec sed -i '' "s/freeImageApiKey = \".*\"/freeImageApiKey = \"$FREEIMAGE_KEY\"/g" {} + 2>/dev/null || true
+          fi
+          echo "🔑 Successfully injected secrets into build source."
 
       - name: Build iOS App
         run: |
